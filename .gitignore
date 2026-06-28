@@ -1,0 +1,17 @@
+# caches / OS
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+
+# local tooling, playbook, talk materials, paper PDF
+.claude/
+AGENTS.md
+presentation/
+paper/
+
+# NIST SP 800-22 suite: cloned on demand by reproduce_paper.py (Fig. 3)
+randomness_testsuite/
+
+# large, regenerable NIST bitstreams (the figures + CSV/TXT in results/ are tracked)
+results/nist/
