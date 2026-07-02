@@ -5,15 +5,19 @@ Wrapper that regenerates the figures and table of
   A. Maksud and Y. Hua, "Secret Key Generation by Continuous Encryption
   Before Quantization," IEEE Signal Processing Letters, vol. 29, 2022.
 
-The computation is done by the original modules in lib/ and by main_test.py.
-This script runs them in parallel and collects the output into results/.
+The computation is done by the original modules in lib/, main_test.py, and the
+magic_cube/ extension. This script runs them in parallel and collects the output
+into results/. With no arguments it runs all six at paper scale.
 
   fig2    KER vs key length for DQ, SVD-CEF, DRP, IoM-2
   fig3    NIST SP 800-22 p-values of the generated keys
   table1  peak correlation of key bits
+  fig4    fractional quantization via the magic-cube tensor (dissertation 4.5)
+  fig47   Gaussian-mixture fit of the CEF output error (dissertation 4.7)
+  fig48   analytical vs empirical KER (dissertation 4.8)
 
   python reproduce_paper.py [--preset full|quick|smoke]
-                            [--only fig2 fig3 table1] [--workers N]
+                            [--only fig2 fig3 table1 fig4 fig47 fig48] [--workers N]
 """
 
 import os
@@ -39,14 +43,17 @@ warnings.filterwarnings("ignore", message="FigureCanvasAgg is non-interactive")
 
 import argparse
 import csv
+import contextlib
+import io
 import math
 import subprocess
 import sys
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import numpy as np
 import matplotlib.pyplot as plt
 from tqdm import tqdm
+from scipy.stats import norm
 
 from lib import module_SVD_CEF_basic as CEF
 from lib import module_SVD_CEF_advanced as CEFA
@@ -63,9 +70,14 @@ RESULTS_DIR = os.path.join(HERE, "results")
 NIST_DIR = os.path.join(HERE, "results", "nist")
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
+# magic_cube/: the thesis Section 4.5 extension. Its module_SVD_CEF_basic.py is a
+# separate variant; Fig. 4 uses only its tensor functions get_magic_cube / get_indAB_VQ.
+sys.path.insert(0, os.path.join(HERE, "magic_cube"))
+import module_SVD_CEF_basic as MCEF
+
 BASE_SEED = 20220620  # fixed seed
 N = 16  # block length (paper Section III)
-SNR_LOW, SNR_HIGH, SNR_COUNT = 10, 1e7, 46  # 10..70 dB log grid
+SNR_LOW, SNR_HIGH, SNR_COUNT = 10, 1e7, 61  # 10..70 dB log grid (~1 dB)
 NIST_SUITE_URL = "https://github.com/stevenang/randomness_testsuite"
 
 # (tag, over-quantization l); IoM-2 has no l sweep
@@ -101,12 +113,20 @@ def get_arr(stem):
 
 
 def prun(worker, tasks, workers, desc):
-    """Run worker over tasks across processes; results in task order."""
+    """Run worker over tasks across processes; results in task order.
+
+    The bar advances as tasks finish (as_completed), not in submission order,
+    so one slow task no longer hides the faster ones queued behind it.
+    """
     if not tasks:
         return []
     if workers and workers > 1 and len(tasks) > 1:
+        results = [None] * len(tasks)
         with ProcessPoolExecutor(max_workers=min(workers, len(tasks))) as ex:
-            return list(tqdm(ex.map(worker, tasks), total=len(tasks), desc=desc))
+            futs = {ex.submit(worker, t): i for i, t in enumerate(tasks)}
+            for fut in tqdm(as_completed(futs), total=len(tasks), desc=desc):
+                results[futs[fut]] = fut.result()
+        return results
     return [worker(t) for t in tqdm(tasks, desc=desc)]
 
 
@@ -174,28 +194,34 @@ def phase_fig2(cfg, workers):
     R = cfg["FIG2_R"]
     llprime = 1
 
-    tasks, tid = [], 0
-    for (tag, over) in FIG2_SERIES:
-        for j in idxs:
-            tasks.append(
-                (tag, over, j, snr_set[j], llprime, R, BASE_SEED + 10000 + tid)
-            )
-            tid += 1
-
-    res = prun(w_fig2, tasks, workers, "fig2")
-
-    # bucket results back per series, aligned to the evaluated SNR indices
-    ker = {key: np.full(len(idxs), np.nan) for key in FIG2_SERIES}
-    ber = {key: np.full(len(idxs), np.nan) for key in FIG2_SERIES}
     pos = {j: p for p, j in enumerate(idxs)}
-    for tag, over, j, k_val, b_val in res:
-        ker[(tag, over)][pos[j]] = k_val
-        ber[(tag, over)][pos[j]] = b_val
-
-    for (tag, over) in FIG2_SERIES:
-        save_arr(f"fig2_KER_{tag}_over{over}", ker[(tag, over)])
-        save_arr(f"fig2_BER_{tag}_over{over}", ber[(tag, over)])
     save_arr("fig2_SNRx", snr_set[idxs])
+
+    # one series at a time; each is saved as soon as it finishes, so a restart
+    # skips the series already on disk. tid keeps the per-cell seed identical
+    # to a single combined sweep (including over skipped series).
+    tid = 0
+    for (tag, over) in FIG2_SERIES:
+        kstem = f"fig2_KER_{tag}_over{over}"
+        bstem = f"fig2_BER_{tag}_over{over}"
+        ka, ba = get_arr(kstem), get_arr(bstem)
+        if ka is not None and ba is not None and len(ka) == len(idxs):
+            tid += len(idxs)
+            log(f"  Fig.2 {tag} over{over}: on disk, skipping")
+            continue
+        tasks = [
+            (tag, over, j, snr_set[j], llprime, R, BASE_SEED + 10000 + tid + p)
+            for p, j in enumerate(idxs)
+        ]
+        tid += len(idxs)
+        res = prun(w_fig2, tasks, workers, f"fig2 {tag} o{over}")
+        ker = np.full(len(idxs), np.nan)
+        ber = np.full(len(idxs), np.nan)
+        for _tag, _over, j, k_val, b_val in res:
+            ker[pos[j]] = k_val
+            ber[pos[j]] = b_val
+        save_arr(kstem, ker)
+        save_arr(bstem, ber)
     log(f"  Fig.2 sweeps done ({len(FIG2_SERIES)} series x {len(idxs)} SNRx pts)")
     plot_fig2(cfg)
 
@@ -652,20 +678,311 @@ def _write_table1(table, R):
     log(f"  Table I -> {csv_path}")
 
 
+# Fig. 4: fractional quantization via the magic-cube tensor (thesis Ch.4 Sec.4.5).
+# The SVD-CEF outputs come from lib (scipy-1.9.3 compatible); the magic-cube tensor and
+# vector-quantization key extractor come from magic_cube/ (MCEF.get_magic_cube /
+# get_indAB_VQ). KER.get_KE_CEF_VQ is not called directly because its own get_single_Y
+# passes a 2-D svds v0 that scipy 1.9.3 rejects.
+FIG4_KEYSIZE = 128
+FIG4_VQ = [(2, 1), (2, 3), (4, 1), (4, 3)]  # (dim Q, bits per dim r)
+FIG4_CEF_OVERS = [0, 1]  # per-sample SVD-CEF baselines (pruned)
+F4_CHUNK = 200
+
+
+def w_fig4(task):
+    kind, cid, j, snr, n_real, seed, P = task
+    np.random.seed(seed)
+    ks = FIG4_KEYSIZE
+    nmatch = 0
+    if kind == "CEF":  # per-sample SVD-CEF (pruned); reuse the Fig. 2 worker
+        for _ in range(n_real):
+            m, _ = MT.get_KE_CEF(
+                N, ks, 1, snr, P["partition"], P["midpoint"], P["gc"], True
+            )
+            nmatch += m
+    else:  # VQ: lib SVD-CEF output, magic-cube key extraction
+        dim, K = P["dim"], ks * P["dim"]
+        for _ in range(n_real):
+            x = CEF.gen_x(N)
+            yy, yyp = CEFA.get_yy_yyprime(x, CEF.add_noise(x, snr), CEF.gen_Q(K, x))
+            keyA, keyB = MCEF.get_indAB_VQ(
+                yy, yyp, ks, dim, P["partition"], P["midpoint"],
+                P["MC"], P["mmap"], P["magic_size"]
+            )
+            nmatch += int(np.count_nonzero(keyA - keyB) == 0)
+    return kind, cid, j, nmatch, n_real
+
+
+def _fig4_params(kind, cid):
+    if kind == "CEF":
+        return dict(partition=CEFA.train_y_partition(N, 2 ** (1 + cid)),
+                    midpoint=CEFA.train_y_midpoint(N, 2 ** (1 + cid)),
+                    gc=CEFA.grayCode(1))
+    dim, bpd = cid
+    with contextlib.redirect_stdout(io.StringIO()):  # get_magic_cube prints its check
+        MC, mmap = MCEF.get_magic_cube(dim, bpd)
+    return dict(dim=dim, MC=MC, mmap=mmap, magic_size=MC.size,
+                partition=MCEF.train_y_partition(N, 2 ** bpd),
+                midpoint=MCEF.train_y_midpoint(N, 2 ** bpd))
+
+
+def _fig4_stem(kind, cid):
+    return f"fig4_KER_CEF_over{cid}" if kind == "CEF" else \
+        f"fig4_KER_VQ_dim{cid[0]}_bpd{cid[1]}"
+
+
+def phase_fig4(cfg, workers):
+    snr_set = CEFA.get_range(1, 1e4, cfg["FIG4_PTS"])  # 0..40 dB (thesis range)
+    R = cfg["FIG4_R"]
+    n_chunks = int(np.ceil(R / F4_CHUNK))
+    cells = [("CEF", o) for o in FIG4_CEF_OVERS] + [("VQ", c) for c in FIG4_VQ]
+    for ci, (kind, cid) in enumerate(cells):
+        P = _fig4_params(kind, cid)
+        tasks = [
+            (kind, cid, j, snr_set[j], min(F4_CHUNK, R - c * F4_CHUNK),
+             BASE_SEED + 60000 + ci * 2000 + j * 50 + c, P)
+            for j in range(len(snr_set)) for c in range(n_chunks)
+        ]
+        res = prun(w_fig4, tasks, workers, f"fig4 {_fig4_stem(kind, cid)[9:]}")
+        agg = {}
+        for _, _, j, nm, nr in res:
+            a = agg.setdefault(j, [0, 0])
+            a[0] += nm
+            a[1] += nr
+        save_arr(_fig4_stem(kind, cid),
+                 [1 - agg[j][0] / agg[j][1] for j in range(len(snr_set))])
+    save_arr("fig4_SNRx", snr_set)
+    plot_fig4()
+
+
+def plot_fig4():
+    snr = get_arr("fig4_SNRx")
+    if snr is None:
+        return
+    snr_db = 10 * np.log10(snr)
+    fig, ax = plt.subplots(figsize=(7, 5))
+    cef_ls = {0: "-", 1: "--"}
+    for over in FIG4_CEF_OVERS:
+        a = get_arr(_fig4_stem("CEF", over))
+        _semilogy_safe(ax, snr_db, a, cef_ls[over] + "^", color="red",
+                       linewidth=0.9, markersize=5, label=rf"SVD-CEF, $l'$=1, over={over}")
+    vq_ls = {(2, 1): "-", (2, 3): "--", (4, 1): "-.", (4, 3): ":"}
+    for cid in FIG4_VQ:
+        a = get_arr(_fig4_stem("VQ", cid))
+        _semilogy_safe(ax, snr_db, a, vq_ls[cid] + "o", color="green",
+                       linewidth=0.9, markersize=5,
+                       label=rf"SVD-CEF-VQ, $Q$={cid[0]}, $r$={cid[1]}")
+    ax.set_ylabel("KER")
+    ax.set_xlabel(r"$SNR_x$ (dB)")
+    ax.set_xlim([0, 40])
+    ax.grid(which="both")
+    ax.legend(bbox_to_anchor=(1.04, 0.5), loc="center left", fontsize=9)
+    path = os.path.join(RESULTS_DIR, "fig4_fractional_quant.png")
+    fig.savefig(path, bbox_inches="tight", pad_inches=0.04, dpi=300)
+    plt.close(fig)
+    log(f"  figure -> {path}")
+
+
+# Fig. 4.7 / 4.8: error fit and KER analysis (dissertation Sec. 4.6).
+# 4.7 fits a zero-mean Gaussian mixture (EM, as in magic_cube/KDE.py) to the CEF output
+# error w_y; 4.8 compares the resulting analytical KER (Sec. 4.6.2) with the empirical KER.
+# The error comes from lib (scipy-1.9.3 compatible), so the fit and the empirical KER are
+# self-consistent; the fitted parameters differ from the dissertation's FQMC-based values.
+ERRFIT_SNR_DB = [20, 30, 40, 50]  # SNRx pooled for the fit (w_y is SNRx-invariant above 20 dB)
+ERRFIT_K_CEF = 512  # CEF samples per realization (magic_cube/CEF_Error_Dist.py)
+ERR_CHUNK = 20
+FIG47_KMIX = 5  # Gaussian mixture components
+FIG48_Q = [1, 2, 4]  # fractional dimensions
+FIG48_LKEY = 128
+FIG48_OVER = 3  # over-quantization r for the empirical curves (approximates "high r")
+
+
+def _emfit(data, K, iters=200, seed=0):
+    """Zero-mean Gaussian-mixture EM fit (KDE.py method); returns (sigma, c) sorted."""
+    rng = np.random.RandomState(seed)
+    sigma = 2.0 * (rng.rand(K) + 1.0)
+    c = rng.rand(K)
+    c /= c.sum()
+    x = data.reshape(-1, 1)
+    for _ in range(iters):
+        g = np.column_stack([c[k] * norm.pdf(data, 0, sigma[k]) for k in range(K)])
+        g /= g.sum(axis=1, keepdims=True)
+        sigma = np.sqrt((g * x ** 2).sum(axis=0) / g.sum(axis=0))
+        c = g.sum(axis=0) / g.sum()
+    o = np.argsort(sigma)
+    return sigma[o], c[o]
+
+
+def w_err(task):
+    """Generate normalized CEF error w_y*sqrt(SNRx) over n_real realizations."""
+    snr, n_real, seed = task
+    np.random.seed(seed)
+    out = []
+    for _ in range(n_real):
+        x = CEF.gen_x(N)
+        yy, yyp = CEFA.get_yy_yyprime(
+            x, CEF.add_noise(x, snr), CEF.gen_Q(ERRFIT_K_CEF, x, eta_thres=math.inf)
+        )
+        out.append((yyp - yy).ravel() * np.sqrt(snr))
+    return np.concatenate(out)
+
+
+def _error_fit(cfg, workers):
+    """Pooled w_y, fit a Gaussian mixture; cache and return (sigma, c, data)."""
+    R = cfg["ERRFIT_R"]
+    ec = int(np.ceil(R / ERR_CHUNK))
+    tasks = [
+        (10.0 ** (db / 10.0), min(ERR_CHUNK, R - cc * ERR_CHUNK), BASE_SEED + 80000 + di * 1000 + cc)
+        for di, db in enumerate(ERRFIT_SNR_DB) for cc in range(ec)
+    ]
+    res = prun(w_err, tasks, workers, "fig4.7 w_y")
+    data = np.concatenate(res)
+    data = data[np.abs(data) <= 5]
+    sigma, c = _emfit(data, FIG47_KMIX)
+    save_arr("fig47_sigma", sigma)
+    save_arr("fig47_c", c)
+    log("  fit: sigma=" + np.array2string(np.round(sigma, 3)) +
+        " c=" + np.array2string(np.round(c, 3)))
+    return sigma, c, data
+
+
+def phase_fig47(cfg, workers):
+    sigma, c, data = _error_fit(cfg, workers)
+    fig, ax = plt.subplots(figsize=(7, 5))
+    bins = np.linspace(-5, 5, 200)
+    ax.hist(data, bins, density=True, color="tab:blue", alpha=0.5, label="empirical")
+    xx = np.linspace(-5, 5, 1000)
+    yy = sum(c[k] * norm.pdf(xx, 0, sigma[k]) for k in range(len(c)))
+    ax.plot(xx, yy, color="red", linewidth=1.5, label="Gaussian mixture fit")
+    ax.set_xlabel(r"$w_y\sqrt{SNR_x}$")
+    ax.set_ylabel("density")
+    ax.set_yscale("log")
+    ax.set_ylim(1e-4, 2)
+    ax.grid(which="both", alpha=0.3)
+    ax.legend()
+    path = os.path.join(RESULTS_DIR, "fig4_7_gaussian_fit.png")
+    fig.savefig(path, bbox_inches="tight", pad_inches=0.04, dpi=300)
+    plt.close(fig)
+    log(f"  figure -> {path}")
+
+
+def _CN(n):
+    return 4 * math.gamma(n / 2) / ((n - 1) * np.sqrt(np.pi) * math.gamma((n - 1) / 2))
+
+
+def _fig48_params(q):
+    if q == 1:
+        return dict(partition=CEFA.train_y_partition(N, 2 ** (1 + FIG48_OVER)),
+                    midpoint=CEFA.train_y_midpoint(N, 2 ** (1 + FIG48_OVER)),
+                    gc=CEFA.grayCode(1))
+    with contextlib.redirect_stdout(io.StringIO()):
+        MC, mmap = MCEF.get_magic_cube(q, FIG48_OVER)
+    return dict(MC=MC, mmap=mmap, magic_size=MC.size,
+                partition=MCEF.train_y_partition(N, 2 ** FIG48_OVER),
+                midpoint=MCEF.train_y_midpoint(N, 2 ** FIG48_OVER))
+
+
+def w_fig48(task):
+    """Empirical KER for one (Q, SNRx) cell."""
+    q, j, snr, n_real, seed, P = task
+    np.random.seed(seed)
+    ks = FIG48_LKEY
+    nmatch = 0
+    if q == 1:
+        for _ in range(n_real):
+            m, _ = MT.get_KE_CEF(N, ks, 1, snr, P["partition"], P["midpoint"], P["gc"], True)
+            nmatch += m
+    else:
+        K = ks * q
+        for _ in range(n_real):
+            x = CEF.gen_x(N)
+            yy, yyp = CEFA.get_yy_yyprime(x, CEF.add_noise(x, snr), CEF.gen_Q(K, x))
+            kA, kB = MCEF.get_indAB_VQ(yy, yyp, ks, q, P["partition"], P["midpoint"],
+                                       P["MC"], P["mmap"], P["magic_size"])
+            nmatch += int(np.count_nonzero(kA - kB) == 0)
+    return q, j, nmatch, n_real
+
+
+def phase_fig48(cfg, workers):
+    sigma = get_arr("fig47_sigma")
+    c = get_arr("fig47_c")
+    if sigma is None or c is None:
+        sigma, c, _ = _error_fit(cfg, workers)
+    snr = CEFA.get_range(1, 1e6, cfg["FIG48_PTS"])  # 0..60 dB
+    CN, Lk = _CN(N), FIG48_LKEY
+
+    # theoretical KER: BER = sum_k c_k Q(C_N sqrt(SNRx) sqrt(Q) / (2 sigma_k)), KER = 1-(1-BER)^Lk
+    for q in FIG48_Q:
+        arg = CN * np.sqrt(snr) * np.sqrt(q)
+        ber = sum(c[k] * norm.sf(arg / (2 * sigma[k])) for k in range(len(c)))
+        save_arr(f"fig48_KERth_Q{q}", 1 - (1 - ber) ** Lk)
+
+    # empirical KER
+    R = cfg["FIG48_R"]
+    nch = int(np.ceil(R / F4_CHUNK))
+    for qi, q in enumerate(FIG48_Q):
+        P = _fig48_params(q)
+        tasks = [
+            (q, j, snr[j], min(F4_CHUNK, R - cc * F4_CHUNK), BASE_SEED + 90000 + qi * 3000 + j * 40 + cc, P)
+            for j in range(len(snr)) for cc in range(nch)
+        ]
+        res = prun(w_fig48, tasks, workers, f"fig4.8 emp Q={q}")
+        agg = {}
+        for _, j, nm, nr in res:
+            a = agg.setdefault(j, [0, 0])
+            a[0] += nm
+            a[1] += nr
+        save_arr(f"fig48_KERemp_Q{q}", [1 - agg[j][0] / agg[j][1] for j in range(len(snr))])
+    save_arr("fig48_SNRx", snr)
+    plot_fig48()
+
+
+def plot_fig48():
+    snr = get_arr("fig48_SNRx")
+    if snr is None:
+        return
+    snr_db = 10 * np.log10(snr)
+    colors = {1: "tab:blue", 2: "tab:green", 4: "tab:red"}
+    fig, ax = plt.subplots(figsize=(7, 5))
+    for q in FIG48_Q:
+        th = get_arr(f"fig48_KERth_Q{q}")
+        em = get_arr(f"fig48_KERemp_Q{q}")
+        _semilogy_safe(ax, snr_db, th, "-", color=colors[q], linewidth=1.3,
+                       label=rf"theoretical, $Q$={q}")
+        _semilogy_safe(ax, snr_db, em, "o", color=colors[q], markersize=5,
+                       linestyle="none", label=rf"empirical, $Q$={q}")
+    ax.set_xlabel(r"$SNR_x$ (dB)")
+    ax.set_ylabel("KER")
+    ax.set_ylim([1e-3, 1.3])
+    ax.grid(which="both", alpha=0.4)
+    ax.legend(fontsize=9)
+    path = os.path.join(RESULTS_DIR, "fig4_8_ker_theory.png")
+    fig.savefig(path, bbox_inches="tight", pad_inches=0.04, dpi=300)
+    plt.close(fig)
+    log(f"  figure -> {path}")
+
+
 # ======================================================================
 # main
 # ======================================================================
-ALL_PHASES = ["fig2", "fig3", "table1"]
+ALL_PHASES = ["fig2", "fig3", "table1", "fig4", "fig47", "fig48"]
 
 
 def build_config(preset):
     snr_set = CEFA.get_range(SNR_LOW, SNR_HIGH, SNR_COUNT)  # 46 log-spaced pts
     if preset == "full":
-        cfg = dict(FIG2_R=200000, SNR_STRIDE=1, NIST_BITS=2_000_000, TABLE1_R=20000)
+        # roughly 1.5 days on ~10 free cores; fig2 (SVD-CEF) is ~85% of the time.
+        # 31 SNRx points (stride 2) is the original main_test.py density. NIST_BITS
+        # 5e5 clears Maurer's 387840-bit floor with margin. TABLE1_R stays at the
+        # paper's 2e4 so the regenerated c_max matches the paper.
+        cfg = dict(FIG2_R=20000, SNR_STRIDE=2, NIST_BITS=500_000, TABLE1_R=20000,
+                   FIG4_R=4000, FIG4_PTS=31, ERRFIT_R=2000, FIG48_R=8000, FIG48_PTS=25)
     elif preset == "quick":
-        cfg = dict(FIG2_R=2000, SNR_STRIDE=2, NIST_BITS=600_000, TABLE1_R=3000)
+        cfg = dict(FIG2_R=2000, SNR_STRIDE=2, NIST_BITS=600_000, TABLE1_R=3000,
+                   FIG4_R=1000, FIG4_PTS=17, ERRFIT_R=400, FIG48_R=2000, FIG48_PTS=15)
     elif preset == "smoke":
-        cfg = dict(FIG2_R=40, SNR_STRIDE=4, NIST_BITS=120_000, TABLE1_R=400)
+        cfg = dict(FIG2_R=40, SNR_STRIDE=4, NIST_BITS=120_000, TABLE1_R=400,
+                   FIG4_R=40, FIG4_PTS=9, ERRFIT_R=12, FIG48_R=40, FIG48_PTS=8)
     else:
         raise ValueError(preset)
     cfg["preset"] = preset
@@ -676,7 +993,7 @@ def build_config(preset):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Reproduce Maksud & Hua, SPL'22 (Fig.2 KER, Fig.3 NIST)."
+        description="Regenerate Fig. 2, Fig. 3, Table I, Fig. 4, and Fig. 4.7/4.8 into results/."
     )
     ap.add_argument("--preset", choices=["full", "quick", "smoke"], default="full")
     ap.add_argument(
@@ -719,6 +1036,15 @@ def main():
     if "table1" in want:
         print("\ntable1: peak bit-correlation")
         phase_table1(cfg, args.workers)
+    if "fig4" in want:
+        print("\nfig4: fractional quantization (thesis 4.5)")
+        phase_fig4(cfg, args.workers)
+    if "fig47" in want:
+        print("\nfig47: CEF error Gaussian-mixture fit (thesis 4.7)")
+        phase_fig47(cfg, args.workers)
+    if "fig48" in want:
+        print("\nfig48: analytical vs empirical KER (thesis 4.8)")
+        phase_fig48(cfg, args.workers)
 
     print("\ndone ->", RESULTS_DIR)
 

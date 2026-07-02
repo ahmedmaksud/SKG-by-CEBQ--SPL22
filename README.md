@@ -13,7 +13,7 @@ several processes and writes the output into `results/`; it does not contain any
 numerical methods itself.
 
 <p align="center">
-  <img src="results/fig1_system.png" alt="CEbQ for secret key generation" width="440">
+  <img src="docs/fig1_system.png" alt="CEbQ for secret key generation" width="440">
 </p>
 
 Fig. 1. Continuous encryption before quantization (CEbQ). Alice and Bob pass their
@@ -84,14 +84,71 @@ for $N=16$ over $R=2\times10^4$ realizations.
 
 | $L_{key}$ | 32 | 64 | 128 | 256 | 512 |
 |-----------|------|------|------|------|------|
-| DQ        | 0.0224 | 0.0263 | 0.0246 | 0.0361 | NA |
-| SVD-CEF   | 0.0231 | 0.0277 | 0.0279 | 0.0306 | 0.0306 |
-| DRP       | 0.1057 | 0.1058 | 0.1201 | 0.1149 | 0.1308 |
-| IoM       | 0.1593 | 0.1700 | 0.2127 | 0.2178 | 0.2543 |
+| DQ        | 0.0229 | 0.0230 | 0.0268 | 0.0320 | NA |
+| SVD-CEF   | 0.0208 | 0.0232 | 0.0308 | 0.0332 | 0.0341 |
+| DRP       | 0.0833 | 0.0934 | 0.1039 | 0.1078 | 0.1451 |
+| IoM       | 0.2553 | 0.2549 | 0.2609 | 0.2525 | 0.2550 |
 
 At $L_{key}=512$, DQ would need 32 bits per entry, which is not feasible, so the entry is
-NA. DQ and SVD-CEF have comparable, low values; DRP and IoM are about an order of magnitude
-larger. The regenerated values are written to `results/table1_cmax.csv`.
+NA. DQ and SVD-CEF have comparable, low values; DRP is several times larger and IoM about an
+order of magnitude larger. The regenerated values are written to `results/table1_cmax.csv`.
+
+## Fractional quantization (dissertation, Section 4.5)
+
+The `magic_cube/` directory holds a later extension of this work, from Chapter 4, Section 4.5
+of the author's PhD dissertation, which has no separate publication. Instead of quantizing each
+SVD-CEF output sample on its own, it quantizes $Q$ samples jointly through a helper tensor $T$
+(the "magic cube"), a $Q$-dimensional array of side $2^r$ whose entries hold the integers
+$0,\dots,2^{rQ}-1$ arranged so that any two integers differing only in their most significant
+bit sit at a constant $L_1$ distance. Mapping a vector of $Q$ samples through $T$ extracts one
+secret bit per $Q$ samples, a fractional rate of $1/Q$ bits per sample, so a small difference
+between Alice's and Bob's samples rarely flips the extracted bit and the key error rate drops.
+
+<table>
+  <tr>
+    <td align="center" width="52%">
+      <img src="docs/3Dswap.png" width="430"><br>
+      <sub>Construction of $T$: along each axis the second half is swapped, applied recursively
+      in two and three dimensions.</sub>
+    </td>
+    <td align="center" width="48%">
+      <img src="docs/2Dswap.png" width="360"><br>
+      <sub>Tensor $T$ for $Q=3$, $r=2$. Integers differing only in the most significant bit, such
+      as 4 and 36 or 24 and 56, sit at the same $L_1$ distance.</sub>
+    </td>
+  </tr>
+</table>
+
+Figure 4 plots KER against $\mathrm{SNR}_x$ for per-sample SVD-CEF (over-quantization
+$l=0,1$) and for the magic-cube vector quantization at $(Q,r) \in \{(2,1),(2,3),(4,1),(4,3)\}$.
+A larger fractional dimension $Q$ gives a lower KER. The SVD-CEF outputs are produced by `lib`
+as in the rest of this repository; the tensor and the key extractor (`get_magic_cube`,
+`get_indAB_VQ`) come from `magic_cube/module_SVD_CEF_basic.py`.
+
+<p align="center"><img src="results/fig4_fractional_quant.png" width="560"></p>
+
+Section 4.6 of the dissertation analyses these key error rates. The CEF output error
+$w_y=y'_k-y_k$, normalized by $\sqrt{\mathrm{SNR}_x}$, is close to invariant in $\mathrm{SNR}_x$
+and is fit with a zero-mean Gaussian mixture by expectation maximization (Fig. 4.7). From the
+fit, the bit error rate is
+$\mathrm{BER}=\sum_k c_k\,Q\!\big(\tfrac{d_N\sqrt{Q}}{2\sigma_k}\big)$ with
+$d_N=\tfrac{4\Gamma(N/2)}{(N-1)\sqrt\pi\,\Gamma((N-1)/2)}\sqrt{\mathrm{SNR}_x}$, and
+$\mathrm{KER}=1-(1-\mathrm{BER})^{L_k}$. Fig. 4.8 compares this analytical KER with the empirical
+KER for $Q\in\{1,2,4\}$. The error fit and the empirical KER both use `lib`, so the fitted
+parameters differ from the dissertation values while the analytical and empirical curves agree.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="results/fig4_7_gaussian_fit.png" width="400"><br>
+      <sub>Fig. 4.7. Histogram of the normalized CEF output error with the Gaussian-mixture fit.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="results/fig4_8_ker_theory.png" width="400"><br>
+      <sub>Fig. 4.8. Analytical (lines) and empirical (markers) KER versus SNRx for Q in {1, 2, 4}.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Repository layout
 
@@ -105,6 +162,12 @@ lib/                                 numerical modules used by the paper (unchan
   module_SVD_CEF_basic_CEbQ_monolithic668.py   earlier combined module; Table I uses its get_indAB_over
   generate_ydata_SVD-CEF.py          generates SVD-CEF y-data
   Kims_min_entropy.py                bit-stream generation and SP 800-90B min-entropy estimate
+magic_cube/                          fractional quantization extension (dissertation 4.5)
+  module_SVD_CEF_basic.py            CEF module variant with the magic-cube tensor + get_indAB_VQ
+  MyMagicCube.py                     standalone tensor: make_magic, get_magic_cube, test_magic_cube
+  KER.py                             original magic-cube KER experiment
+  KER_analysis.py, CEF_Error_Dist.py, KDE.py   analysis scripts
+docs/                                static figures for this README (system diagram, magic-cube tensor)
 main_test.py                         Fig. 2 sweep (DQ, SVD-CEF, DRP, IoM-2)
 KER_DQ_SVD-CEF.py                    earlier KER scripts (kept for reference)
 KER_DRP_IoM2.py
@@ -121,17 +184,17 @@ pip install -r requirements.txt
 python reproduce_paper.py
 ```
 
-The full run reproduces Fig. 2, Fig. 3, and Table I. Two smaller presets are available for
-checking the pipeline:
+The full run reproduces Fig. 2, Fig. 3, Table I, Fig. 4, and the Fig. 4.7 / Fig. 4.8 analysis.
+Two smaller presets are available for checking the pipeline:
 
-| preset           | Fig. 2 R | NIST bits | Table I R |
-|------------------|----------|-----------|-----------|
-| `--preset smoke` | 40       | 120000    | 400       |
-| `--preset quick` | 2000     | 600000    | 3000      |
-| `--preset full`  | 200000   | 2000000   | 20000     |
+| preset           | Fig. 2 R | NIST bits | Table I R | Fig. 4 R |
+|------------------|----------|-----------|-----------|----------|
+| `--preset smoke` | 40       | 120000    | 400       | 40       |
+| `--preset quick` | 2000     | 600000    | 3000      | 1000     |
+| `--preset full`  | 20000    | 500000    | 20000     | 4000     |
 
-Other options: `--only fig2 fig3 table1` to run a subset, `--workers N` to set the number of
-processes, and `--nist-suite PATH` to point at an existing checkout of the NIST suite.
+Other options: `--only fig2 fig3 table1 fig4 fig47 fig48` to run a subset, `--workers N` to set the number
+of processes, and `--nist-suite PATH` to point at an existing checkout of the NIST suite.
 
 Fig. 3 uses the NIST SP 800-22 implementation at
 [stevenang/randomness_testsuite](https://github.com/stevenang/randomness_testsuite). If it is
@@ -157,5 +220,18 @@ paper and installs on current Python. Do not use scipy 1.10 or newer.
   pages   = {1497--1501},
   year    = {2022},
   doi     = {10.1109/LSP.2022.3184253}
+}
+```
+
+The fractional quantization in `magic_cube/` is from the author's dissertation:
+
+```bibtex
+@phdthesis{maksud2024novel,
+  author = {Maksud, Ahmed},
+  title  = {Novel Methods for Wireless Network Security from Continuous Encryption to
+            Information-Theoretic Secret-Key Generation and Beyond},
+  school = {University of California, Riverside},
+  year   = {2024},
+  note   = {Chapter 4, Section 4.5: Proposed Fractional Quantization}
 }
 ```

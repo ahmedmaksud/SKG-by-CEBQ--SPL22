@@ -1,16 +1,16 @@
 #,test,DQ,SVD-CEF,DRP,IoM-2
-1,Frequency (monobit),0.9501,0.9003,0.0804,0.4552
-2,Block frequency,0.9547,0.5777,0.2475,0.5614
-3,Runs,0.9287,0.9217,0.0199,0.0001
-4,Longest run of ones,0.2001,0.5549,0.8965,0.2721
-5,Binary matrix rank,0.3841,0.5653,0.2236,0.9526
-6,DFT (spectral),0.6815,0.8055,0.0776,0.7119
-7,Non-overlapping template,0.7655,0.3611,0.8351,0.0059
-8,Overlapping template,0.1098,0.8356,0.2797,0.2635
-9,Maurer's universal,nan,nan,nan,nan
-10,Linear complexity,0.3460,0.1001,0.2905,0.2463
-11,Serial A,0.7171,0.7426,0.8998,0.0100
-12,Serial B,0.3090,0.2127,0.9025,0.3585
-13,Approximate entropy,0.5798,0.2560,0.4238,0.0001
-14,Cumulative sums (fwd),0.9621,0.1631,0.0666,0.3968
-15,Cumulative sums (rev),0.9843,0.2119,0.0789,0.5052
+1,Frequency (monobit),0.8122,0.3595,0.0001,0.0284
+2,Block frequency,0.9986,0.6118,0.0813,0.2869
+3,Runs,0.7599,0.9671,0.0000,0.0000
+4,Longest run of ones,0.2823,0.5864,0.8195,0.2265
+5,Binary matrix rank,0.2343,0.4614,0.4367,0.7791
+6,DFT (spectral),0.9689,0.1610,0.0344,0.4834
+7,Non-overlapping template,0.9646,0.8132,0.4030,0.0001
+8,Overlapping template,0.5660,0.6328,0.5819,0.0488
+9,Maurer's universal,0.8895,0.3403,0.0582,0.0000
+10,Linear complexity,0.1429,0.5167,0.4040,0.6008
+11,Serial A,0.7025,0.4812,0.6885,0.0000
+12,Serial B,0.2593,0.5501,0.6335,0.0080
+13,Approximate entropy,0.9541,0.3273,0.5047,0.0000
+14,Cumulative sums (fwd),0.9775,0.5086,0.0001,0.0498
+15,Cumulative sums (rev),0.9526,0.0872,0.0001,0.0292
