@@ -12,9 +12,9 @@ into results/. With no arguments it runs all six at paper scale.
   fig2    KER vs key length for DQ, SVD-CEF, DRP, IoM-2
   fig3    NIST SP 800-22 p-values of the generated keys
   table1  peak correlation of key bits
-  fig4    fractional quantization via the magic-cube tensor (dissertation 4.5)
-  fig47   Gaussian-mixture fit of the CEF output error (dissertation 4.7)
-  fig48   analytical vs empirical KER (dissertation 4.8)
+  fig4    fractional quantization via the magic-cube tensor
+  fig47   Gaussian-mixture fit of the CEF output error
+  fig48   analytical vs empirical KER
 
   python reproduce_paper.py [--preset full|quick|smoke]
                             [--only fig2 fig3 table1 fig4 fig47 fig48] [--workers N]
