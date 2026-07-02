@@ -61,8 +61,7 @@ Both Alice and Bob can calculate the noise amplification of the CEF from $\mathb
   </tr>
 </table>
 
-Table I. Peak correlation of key bits, $c_{max}=\max_{i\neq j}|(\mathbb{E}_x\{\mathbf{b}\mathbf{b}^\top\})_{i,j}|$,
-for $N=16$ over $R=2\times10^4$ realizations.
+Table I. Peak correlation of key bits, $c_{max}=\max_{i\neq j}|(\mathbb{E}_x\{\mathbf{b}\mathbf{b}^\top\})_{i,j}|$, for $N=16$ over $R=2\times10^4$ realizations.
 
 | $L_{key}$ | 32 | 64 | 128 | 256 | 512 |
 |-----------|------|------|------|------|------|
