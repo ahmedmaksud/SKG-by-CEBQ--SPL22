@@ -9,9 +9,10 @@ def make_magic(cube):
     if num_row != num_col or num_row % 2 != 0:
         raise Exception("Matrix not square and even")
         return
-    half_num_row = int(num_row/2)
+    half_num_row = int(num_row / 2)
     cube[half_num_row:num_row] = np.roll(
-        cube[half_num_row:num_row], half_num_row, axis=1)
+        cube[half_num_row:num_row], half_num_row, axis=1
+    )
     if cube.ndim == 2:
         return
     for i in range(num_row):
@@ -29,27 +30,27 @@ def get_magic_map(MC):
 
 
 def test_magic_cube(cube, dim, bitsperdim, partsperdim):
-    if cube.size != 2**(dim*bitsperdim) or cube.size != partsperdim**dim:
+    if cube.size != 2 ** (dim * bitsperdim) or cube.size != partsperdim**dim:
         raise Exception("Cube dimension mismatch")
         return
     test_run = cube.size
     data = np.zeros(test_run)
     for i in range(test_run):
-        j = (i+(test_run/2)) % test_run
+        j = (i + (test_run / 2)) % test_run
         p = np.array(np.where(cube == i)) - np.array(np.where(cube == j))
-        data[i] = np.ravel(p.T@p)
+        data[i] = np.ravel(p.T @ p)
     return data
 
 
 def get_magic_cube(dim, bitsperdim):
     partsperdim = 2**bitsperdim
-    cube_shape = tuple([partsperdim]*dim)
+    cube_shape = tuple([partsperdim] * dim)
     MT = np.arange(partsperdim**dim).reshape(cube_shape)
     make_magic(MT)
     res = test_magic_cube(MT, dim, bitsperdim, partsperdim)
-    dist = dim*((2**(bitsperdim-1))**2)
+    dist = dim * ((2 ** (bitsperdim - 1)) ** 2)
     print(dist)
-    if np.all(res-dist):
+    if np.all(res - dist):
         raise Exception("we have a problem")
     my_magic_map = get_magic_map(MT)
     return MT, my_magic_map

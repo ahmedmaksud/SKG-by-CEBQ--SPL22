@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Run the 15 NIST SP 800-22 tests of Fig. 3 on one binary sequence using the
-stevenang/randomness_testsuite checkout, and print "index<TAB>name<TAB>p_value"
-per test. A p_value of "nan" means the test was skipped (sequence too short).
+Run the 15 NIST randomness tests for Fig. 3 on one binary sequence and print "index<TAB>name<TAB>p_value" per test.
 
-    python nist_runner.py <bitfile> <suite_dir>
+A p_value of "nan" means the test was skipped (sequence too short).
+
+python nist_runner.py <bitfile> <suite_dir>
 
 reproduce_paper.py calls this as a subprocess for each method's key bits.
 """
