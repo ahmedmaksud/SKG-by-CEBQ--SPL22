@@ -107,10 +107,7 @@ The SVD-CEF outputs are produced by `lib` as in the rest of this repository; the
 <p align="center"><img src="results/fig4_fractional_quant.png" width="560"></p>
 
 The CEF output error $w_y=y'_k-y_k$, normalized by $\sqrt{\mathrm{SNR}_x}$, is close to invariant in $\mathrm{SNR}_x$ and is fit with a zero-mean Gaussian mixture by expectation maximization (Fig. 4.7).
-From the fit, the bit error rate is
-$\mathrm{BER}=\sum_k c_k\,Q\!\big(\tfrac{d_N\sqrt{Q}}{2\sigma_k}\big)$ with
-$d_N=\tfrac{4\Gamma(N/2)}{(N-1)\sqrt\pi\,\Gamma((N-1)/2)}\sqrt{\mathrm{SNR}_x}$, and
-$\mathrm{KER}=1-(1-\mathrm{BER})^{L_k}$.
+From the fit, the bit error rate is $\mathrm{BER}=\sum_k c_k\,Q\!\big(\tfrac{d_N\sqrt{Q}}{2\sigma_k}\big)$ with $d_N=\tfrac{4\Gamma(N/2)}{(N-1)\sqrt\pi\,\Gamma((N-1)/2)}\sqrt{\mathrm{SNR}_x}$, and $\mathrm{KER}=1-(1-\mathrm{BER})^{L_k}$.
 Fig. 4.8 compares this analytical KER with the empirical KER for $Q\in\{1,2,4\}$.
 
 <table>

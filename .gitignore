@@ -4,10 +4,8 @@ __pycache__/
 *.pyo
 .DS_Store
 
-# local tooling, playbook, talk materials, paper PDF
+# local tooling, talk materials, paper PDF
 .venv/
-.claude/
-AGENTS.md
 presentation/
 paper/
 
