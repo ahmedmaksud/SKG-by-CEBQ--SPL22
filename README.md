@@ -22,8 +22,8 @@ Secret key generation (SKG) maps them to two nearly identical bit strings. The c
 Several works on biometric template security instead quantize the output of a one-way transform such as a random projection.
 This paper treats both as continuous encryption before quantization (CEbQ) and uses a singular-value-decomposition based continuous encryption function ([SVD-CEF](https://intra.ece.ucr.edu/~yhua/Reprint_Hua_Maksud_2023)) for the transform.
 
-Alice observes $\mathbf{x}_A\sim\mathcal{N}(0,\mathbf{I}_N)$ and Bob observes $\mathbf{x}_B=\mathbf{x}_A+\mathbf{w}$ with $\mathbf{w}\sim\mathcal{N}(0,\mathrm{SNR}_x^{-1}\mathbf{I}_N)$.
-The key length is set to the mutual information limit $L_{key}=\tfrac{N}{2}\log_2(1+\mathrm{SNR}_x)$, which the experiments sweep.
+Alice observes $`\mathbf{x}_A\sim\mathcal{N}(0,\mathbf{I}_N)`$ and Bob observes $`\mathbf{x}_B=\mathbf{x}_A+\mathbf{w}`$ with $`\mathbf{w}\sim\mathcal{N}(0,\mathrm{SNR}_x^{-1}\mathbf{I}_N)`$.
+The key length is set to the mutual information limit $`L_{key}=\tfrac{N}{2}\log_2(1+\mathrm{SNR}_x)`$, which the experiments sweep.
 
 For each output index $k$, the public pseudorandom unitary matrices $Q_{k,1},\dots,Q_{k,N}$ form $M_{k,\mathbf{x}}=[\,Q_{k,1}\mathbf{x}\;\cdots\;Q_{k,N}\mathbf{x}\,]$, and the output $y_k$ is an entry of the leading left singular vector of $M_{k,\mathbf{x}}$.
 For $N\ge 15$ the samples follow $f_{y_k}(y)=C_N(1-y^2)^{(N-3)/2}$ on $-1<y<1$ and are close to uncorrelated across $k$.
